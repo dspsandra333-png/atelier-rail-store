@@ -148,11 +148,21 @@ export function removeBackgroundFromImageData(
     return { removedCount: 0, alreadyTransparent: true };
   }
 
-  const tolerance = Math.max(10, Math.min(70, options.tolerance ?? 26));
-  const clusters = learnBorderClusters(data, width, height);
-  if (clusters.length === 0) {
+  const tolerance = Math.max(8, Math.min(70, options.tolerance ?? 26));
+  const rawClusters = learnBorderClusters(data, width, height);
+  if (rawClusters.length === 0) {
     return { removedCount: 0, alreadyTransparent: false };
   }
+
+  const primary = rawClusters[0]!;
+  const primaryLuma = 0.299 * primary[0] + 0.587 * primary[1] + 0.114 * primary[2];
+  const isBrightStudioWhite =
+    primaryLuma >= 242 &&
+    colorDist(primary[0], primary[1], primary[2], 255, 255, 255) <= 22;
+
+  const clusters = isBrightStudioWhite ? [primary] : rawClusters;
+  const effectiveTol = isBrightStudioWhite ? Math.min(tolerance, 9) : tolerance;
+  const edgeBarrier = isBrightStudioWhite ? 5.5 : Math.max(12, tolerance * 0.85);
 
   const edges = computeSobelEdges(data, width, height);
   const isBg = new Uint8Array(total);
@@ -180,7 +190,7 @@ export function removeBackgroundFromImageData(
       return;
     }
     const d = distToNearestCluster(data[o] ?? 0, data[o + 1] ?? 0, data[o + 2] ?? 0);
-    if (d <= tolerance * 1.4) {
+    if (d <= effectiveTol * 1.25) {
       isBg[pos] = 1;
       queue[tail++] = pos;
     }
@@ -230,11 +240,13 @@ export function removeBackgroundFromImageData(
       const clusterDist = distToNearestCluster(nr, ng, nb);
       const stepDist = colorDist(pr, pg, pb, nr, ng, nb);
 
-      // Stop flood fill cleanly at true garment edges while clearing pure-matching outer wall right up to the border
+      // Stop flood fill cleanly at true garment edges (protects white garments on white backdrops too)
       const matchesCluster =
-        clusterDist <= tolerance * 0.45 ||
-        (clusterDist <= tolerance * 1.15 && edgeMag < tolerance * 0.9);
-      const smoothBgGradient = stepDist <= tolerance * 0.42 && clusterDist <= tolerance * 2.1 && edgeMag < 16;
+        clusterDist <= 3.5 ||
+        (clusterDist <= effectiveTol && edgeMag < edgeBarrier);
+      const smoothBgGradient = isBrightStudioWhite
+        ? stepDist <= 2.2 && clusterDist <= 8.5 && edgeMag < 4.5
+        : stepDist <= tolerance * 0.42 && clusterDist <= tolerance * 2.1 && edgeMag < 16;
 
       if (matchesCluster || smoothBgGradient) {
         visited[nPos] = 1;

@@ -18,11 +18,13 @@
 ## Verification Output (After Final Edit)
 - `npm run typecheck`: Passed (0 errors).
 - `npm run lint`: Passed (0 errors; 2 pre-existing warnings inside locked `components/ui/product-rail-gallery.tsx`).
-- `npm test` (`vitest run`): 21/21 passed across 3 files (`tests/home-data.test.ts`, `tests/catalogue.test.ts`, `tests/security-and-edge-cases.test.ts`).
+- `npm test` (`vitest run`): 22/22 passed across 3 files (`tests/home-data.test.ts`, `tests/catalogue.test.ts`, `tests/security-and-edge-cases.test.ts`).
 - `npm run build` (`next build`): Passed (48/48 static/partial/dynamic pages & API routes generated).
-- `npx playwright test --reporter=list`: 5/5 passed in real Chromium (`30.6s`), with 0 console/page errors.
+- `npx playwright test --reporter=list`: 5/5 passed in real Chromium (`31.3s`), with 0 console/page errors.
 
 ## Recent Updates
+- **Bright-White Studio Cut-Out Protection & Live Verification (`lib/garment-cutout.ts`):**
+  - Added uniform bright-white studio backdrop detection so white garments (`#F6F6F6`–`#FFFFFF` highlights) on pure `#FFFFFF` studio backgrounds keep 100% of their solid shirt body while removing only the outer rectangle. Visually verified on dark & light modes with `White T-Shirt` hanging cleanly on the wooden hanger.
 - **Automatic Cut-Out & Watermark Pruning for Legacy JPGs (`components/store-context.tsx` + `lib/garment-cutout.ts`):**
   - `StoreProvider` automatically detects opaque `.jpg`/`.jpeg` garment images fetched from Supabase (including previously uploaded items), removes their backgrounds + detached watermarks/specks via connected-component pruning in memory, and renders crisp `1000×1550` transparent PNG cut-outs seamlessly on Home, `/shop`, `/product/[slug]`, and `/try-on` without requiring manual re-upload.
 - **Automatic Studio Cut-Out & HD Clarity Pipeline (`lib/garment-cutout.ts` + `/admin` Step 3):**

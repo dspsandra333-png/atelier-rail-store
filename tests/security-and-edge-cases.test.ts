@@ -138,5 +138,37 @@ describe("IDOR & stock atomicity checks", () => {
     expect(box!.minX).toBe(6);
     expect(box!.maxX).toBe(17);
   });
+
+  it("preserves bright white garments (#F6F6F6) on pure #FFFFFF studio backdrops", () => {
+    const w = 24;
+    const h = 24;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4;
+        const inShirt = x >= 6 && x <= 17 && y >= 5 && y <= 19;
+        const isEdge = inShirt && (x === 6 || x === 17 || y === 5 || y === 19);
+        if (isEdge) {
+          data[o] = 226;
+          data[o + 1] = 226;
+          data[o + 2] = 226;
+        } else if (inShirt) {
+          data[o] = 246;
+          data[o + 1] = 246;
+          data[o + 2] = 246;
+        } else {
+          data[o] = 255;
+          data[o + 1] = 255;
+          data[o + 2] = 255;
+        }
+        data[o + 3] = 255;
+      }
+    }
+
+    removeBackgroundFromImageData(data, w, h, { tolerance: 24, feather: true });
+    expect(data[3]).toBe(0);
+    // White shirt interior (#F6F6F6) must stay completely intact
+    expect(data[(12 * w + 12) * 4 + 3]).toBe(255);
+  });
 });
 
