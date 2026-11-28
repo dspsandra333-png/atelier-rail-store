@@ -1,4 +1,5 @@
 export interface CutoutOptions {
+  view?: "front" | "back" | "side";
   removeBackground?: boolean;
   tolerance?: number;
   feather?: boolean;
@@ -556,18 +557,45 @@ export async function processGarmentPhoto(
   if (box) {
     const cropW = box.maxX - box.minX + 1;
     const cropH = box.maxY - box.minY + 1;
-    const padX = TARGET_W * 0.06;
-    const topPin = TARGET_H * 0.04;
-    const bottomPad = TARGET_H * 0.05;
-    const maxDrawW = TARGET_W - padX * 2;
-    const maxDrawH = TARGET_H - topPin - bottomPad;
-    const fitScale = Math.min(maxDrawW / cropW, maxDrawH / cropH);
-    const drawW = Math.round(cropW * fitScale);
+    const isSideView = options.view === "side";
+    const isLongGarment = !isSideView && cropH / Math.max(1, cropW) > 1.72;
+
+    // Match exact ClothingRailHero hanger geometry & slot footprint:
+    // - Front/Back tops hang below the wood bar (top 6%) to hem ~76% (long coats/jeans ~85%).
+    // - Side profiles hang slim inside the 0.30 rail slot (34% canvas width) right under the wood block (top 9.5%).
+    const maxDrawW = isSideView ? TARGET_W * 0.34 : TARGET_W * 0.88;
+    const topPin = isSideView ? TARGET_H * 0.095 : TARGET_H * 0.06;
+    const maxDrawH = isSideView
+      ? TARGET_H * 0.66
+      : isLongGarment
+        ? TARGET_H * 0.85
+        : TARGET_H * 0.74;
+
+    const fitScale = isSideView
+      ? maxDrawH / cropH
+      : Math.min(maxDrawW / cropW, maxDrawH / cropH);
     const drawH = Math.round(cropH * fitScale);
+    const drawW = isSideView
+      ? Math.min(Math.round(cropW * fitScale), Math.round(maxDrawW))
+      : Math.round(cropW * fitScale);
     const destX = Math.round((TARGET_W - drawW) / 2);
     const destY = Math.round(topPin);
 
     outCtx.drawImage(workCanvas, box.minX, box.minY, cropW, cropH, destX, destY, drawW, drawH);
+
+    // Subtle 3D studio drape shading on narrow side profiles so they blend naturally with the rail
+    if (isSideView && drawW >= 24 && drawH >= 24) {
+      outCtx.save();
+      outCtx.globalCompositeOperation = "source-atop";
+      const grad = outCtx.createLinearGradient(destX, 0, destX + drawW, 0);
+      grad.addColorStop(0, "rgba(0,0,0,0.08)");
+      grad.addColorStop(0.28, "rgba(255,255,255,0.02)");
+      grad.addColorStop(0.75, "rgba(0,0,0,0.03)");
+      grad.addColorStop(1, "rgba(0,0,0,0.14)");
+      outCtx.fillStyle = grad;
+      outCtx.fillRect(destX, destY, drawW, drawH);
+      outCtx.restore();
+    }
   } else {
     // 1x1 test transparent pixel or blank canvas fallback
     const fitScale = Math.min(TARGET_W / workW, TARGET_H / workH);

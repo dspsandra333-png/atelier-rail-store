@@ -20,9 +20,11 @@
 - `npm run lint`: Passed (0 errors; 2 pre-existing warnings inside locked `components/ui/product-rail-gallery.tsx`).
 - `npm test` (`vitest run`): 22/22 passed across 3 files (`tests/home-data.test.ts`, `tests/catalogue.test.ts`, `tests/security-and-edge-cases.test.ts`).
 - `npm run build` (`next build`): Passed (48/48 static/partial/dynamic pages & API routes generated).
-- `npx playwright test --reporter=list`: 5/5 passed in real Chromium (`31.3s`), with 0 console/page errors.
+- `npx playwright test --reporter=list`: 5/5 passed in real Chromium (`34.4s`), with 0 console/page errors.
 
 ## Recent Updates
+- **View-Aware Rail Auto-Fit for Uploaded Photos (`lib/garment-cutout.ts`, `components/admin-dashboard.tsx`, `components/store-context.tsx`):**
+  - Added `view: "front" | "back" | "side"` auto-fitting so front/back garments hang below the wooden hanger (`top 6%`, `74%–85%` height) and side-view photos automatically drape slimly inside the `0.30` rail slot (`34%` width × `66%` height below the wood block at `top 9.5%`) with subtle 3D cylinder shading and zero neighbor collision. Visually verified on `http://localhost:3000` dark-mode resting rail.
 - **Bright-White Studio Cut-Out Protection & Live Verification (`lib/garment-cutout.ts`):**
   - Added uniform bright-white studio backdrop detection so white garments (`#F6F6F6`–`#FFFFFF` highlights) on pure `#FFFFFF` studio backgrounds keep 100% of their solid shirt body while removing only the outer rectangle. Visually verified on dark & light modes with `White T-Shirt` hanging cleanly on the wooden hanger.
 - **Automatic Cut-Out & Watermark Pruning for Legacy JPGs (`components/store-context.tsx` + `lib/garment-cutout.ts`):**

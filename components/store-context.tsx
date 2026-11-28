@@ -169,43 +169,53 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ...p,
       variants: p.variants.map((v) => ({
         ...v,
-        imageFront: (v.imageFront && cache.get(v.imageFront)) ?? v.imageFront,
-        imageBack: (v.imageBack && cache.get(v.imageBack)) ?? v.imageBack,
-        imageSide: (v.imageSide && cache.get(v.imageSide)) ?? v.imageSide,
+        imageFront: (v.imageFront && cache.get(`front:${v.imageFront}`)) ?? v.imageFront,
+        imageBack: (v.imageBack && cache.get(`back:${v.imageBack}`)) ?? v.imageBack,
+        imageSide: (v.imageSide && cache.get(`side:${v.imageSide}`)) ?? v.imageSide,
       })),
     }));
   }, []);
 
   const upgradeOpaquePhotosInBackground = React.useCallback(
     async (list: Product[], isActive: () => boolean) => {
-      const urlsToProcess = new Set<string>();
+      const jobs: { view: "front" | "back" | "side"; url: string; key: string }[] = [];
+      const seen = new Set<string>();
       for (const p of list) {
         if (p.status !== "published") continue;
         for (const v of p.variants) {
-          for (const url of [v.imageFront, v.imageBack, v.imageSide]) {
+          const entries: ["front" | "back" | "side", string | undefined][] = [
+            ["front", v.imageFront],
+            ["back", v.imageBack],
+            ["side", v.imageSide],
+          ];
+          for (const [view, url] of entries) {
+            const key = `${view}:${url}`;
             if (
               url &&
               url.startsWith("http") &&
               /\.(jpe?g)(\?|$)/i.test(url) &&
-              !cutoutCacheRef.current.has(url)
+              !cutoutCacheRef.current.has(key) &&
+              !seen.has(key)
             ) {
-              urlsToProcess.add(url);
+              seen.add(key);
+              jobs.push({ view, url, key });
             }
           }
         }
       }
-      if (urlsToProcess.size === 0) return;
+      if (jobs.length === 0) return;
 
       let changed = false;
       await Promise.all(
-        [...urlsToProcess].map(async (url) => {
+        jobs.map(async ({ view, url, key }) => {
           try {
             const processed = await processGarmentPhoto(url, {
+              view,
               removeBackground: true,
               tolerance: 24,
               enhanceClarity: true,
             });
-            cutoutCacheRef.current.set(url, processed.dataUrl);
+            cutoutCacheRef.current.set(key, processed.dataUrl);
             changed = true;
           } catch {
             // Keep original URL safely if processing fails

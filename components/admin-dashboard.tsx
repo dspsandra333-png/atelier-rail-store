@@ -381,7 +381,10 @@ export function AdminDashboard() {
     sourceBlob: Blob,
     options?: { removeBg?: boolean; tolerance?: number; skipIfAlreadyTransparent?: boolean },
   ) => {
+    const view: "front" | "back" | "side" =
+      side === "imageBack" ? "back" : side === "imageSide" ? "side" : "front";
     const processed = await processGarmentPhoto(sourceBlob, {
+      view,
       removeBackground: options?.removeBg ?? autoRemoveBg,
       tolerance: options?.tolerance ?? cutoutTolerance,
       enhanceClarity: true,
