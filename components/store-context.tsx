@@ -8,6 +8,7 @@ import {
   STORE_EVENTS,
 } from "@/lib/data/mock-repos";
 import { DEFAULT_SHOP_SETTINGS, INITIAL_PRODUCTS } from "@/lib/data/mock-store";
+import { processGarmentPhoto } from "@/lib/garment-cutout";
 import type { CartItem, Product, ShopSettings, UserAccount } from "@/types/store";
 
 const CART_KEY = "atelier_demo_cart_v1";
@@ -158,7 +159,65 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = React.useState<ShopSettings>(DEFAULT_SHOP_SETTINGS);
   const [supabaseHealth, setSupabaseHealth] = React.useState<SupabaseHealthState | null>(null);
   const supabaseHealthRef = React.useRef<SupabaseHealthState | null>(null);
+  const cutoutCacheRef = React.useRef<Map<string, string>>(new Map());
   const [storeReady, setStoreReady] = React.useState(false);
+
+  const applyCachedCutouts = React.useCallback((list: Product[]): Product[] => {
+    const cache = cutoutCacheRef.current;
+    if (cache.size === 0) return list;
+    return list.map((p) => ({
+      ...p,
+      variants: p.variants.map((v) => ({
+        ...v,
+        imageFront: (v.imageFront && cache.get(v.imageFront)) ?? v.imageFront,
+        imageBack: (v.imageBack && cache.get(v.imageBack)) ?? v.imageBack,
+        imageSide: (v.imageSide && cache.get(v.imageSide)) ?? v.imageSide,
+      })),
+    }));
+  }, []);
+
+  const upgradeOpaquePhotosInBackground = React.useCallback(
+    async (list: Product[], isActive: () => boolean) => {
+      const urlsToProcess = new Set<string>();
+      for (const p of list) {
+        if (p.status !== "published") continue;
+        for (const v of p.variants) {
+          for (const url of [v.imageFront, v.imageBack, v.imageSide]) {
+            if (
+              url &&
+              url.startsWith("http") &&
+              /\.(jpe?g)(\?|$)/i.test(url) &&
+              !cutoutCacheRef.current.has(url)
+            ) {
+              urlsToProcess.add(url);
+            }
+          }
+        }
+      }
+      if (urlsToProcess.size === 0) return;
+
+      let changed = false;
+      await Promise.all(
+        [...urlsToProcess].map(async (url) => {
+          try {
+            const processed = await processGarmentPhoto(url, {
+              removeBackground: true,
+              tolerance: 24,
+              enhanceClarity: true,
+            });
+            cutoutCacheRef.current.set(url, processed.dataUrl);
+            changed = true;
+          } catch {
+            // Keep original URL safely if processing fails
+          }
+        }),
+      );
+      if (changed && isActive()) {
+        setProducts((prev) => applyCachedCutouts(prev));
+      }
+    },
+    [applyCachedCutouts],
+  );
 
   const supabaseLive = Boolean(supabaseHealth?.connected && supabaseHealth?.tablesReady);
 
@@ -166,7 +225,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     try {
       const authRes = await fetch("/api/auth/me", {
         cache: "no-store",
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(4000),
       });
       const authJson = (await authRes.json()) as { mode: string; user: UserAccount | null };
       if (authJson.user) {
@@ -178,7 +237,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!health) {
           const healthRes = await fetch("/api/health/supabase", {
             cache: "no-store",
-            signal: AbortSignal.timeout(6000),
+            signal: AbortSignal.timeout(4000),
           });
           health = (await healthRes.json()) as SupabaseHealthState;
           supabaseHealthRef.current = health;
@@ -201,21 +260,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await fetch("/api/products", {
         cache: "no-store",
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(8000),
       });
       const json = (await res.json()) as { source: string; products: Product[] };
       if (json.source === "supabase") {
-        setProducts(json.products);
+        const mapped = applyCachedCutouts(json.products);
+        setProducts(mapped);
+        void upgradeOpaquePhotosInBackground(json.products, () => true);
         return;
       }
     } catch {
       // Fallback below
     }
     const local = await mockProductRepo.list();
-    setProducts((prev) =>
-      JSON.stringify(prev) === JSON.stringify(local) ? prev : local,
-    );
-  }, []);
+    setProducts(local);
+  }, [applyCachedCutouts, upgradeOpaquePhotosInBackground]);
 
   React.useEffect(() => {
     let active = true;
@@ -273,10 +332,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ]);
       if (!active) return;
 
-      const nextProds = remoteProds.source === "supabase" ? remoteProds.products : localProds;
+      const nextProdsRaw = remoteProds.source === "supabase" ? remoteProds.products : localProds;
+      const nextProds = applyCachedCutouts(nextProdsRaw);
       setProducts((prev) =>
         JSON.stringify(prev) === JSON.stringify(nextProds) ? prev : nextProds,
       );
+      if (remoteProds.source === "supabase") {
+        void upgradeOpaquePhotosInBackground(nextProdsRaw, () => active);
+      }
 
       const nextShop =
         remoteShop.source === "supabase" && remoteShop.settings ? remoteShop.settings : localShop;
@@ -312,10 +375,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const onUser = () => {
       void refreshUser();
     };
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === CART_KEY || e.key === WISHLIST_KEY) return;
-      void syncAll();
-    };
+    const onStorage = () => syncAll();
 
     window.addEventListener(STORE_EVENTS.products, onProducts);
     window.addEventListener(STORE_EVENTS.settings, onSettings);
@@ -328,7 +388,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener(STORE_EVENTS.user, onUser);
       window.removeEventListener("storage", onStorage);
     };
-  }, [refreshProducts, refreshUser]);
+  }, [applyCachedCutouts, refreshProducts, refreshUser, upgradeOpaquePhotosInBackground]);
 
   const addToCart = React.useCallback((productId: string, variantId: string, quantity = 1) => {
     const safeQty = Math.max(1, Math.min(10, Math.floor(quantity)));
@@ -355,10 +415,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       quantity <= 0
         ? prev.filter((i) => !(i.productId === productId && i.variantId === variantId))
         : prev.map((i) =>
-            i.productId === productId && i.variantId === variantId
-              ? { ...i, quantity: Math.min(10, Math.floor(quantity)) }
-              : i,
-          );
+          i.productId === productId && i.variantId === variantId
+            ? { ...i, quantity: Math.min(10, Math.floor(quantity)) }
+            : i,
+        );
     writeCart(next);
   }, []);
 

@@ -20,9 +20,11 @@
 - `npm run lint`: Passed (0 errors; 2 pre-existing warnings inside locked `components/ui/product-rail-gallery.tsx`).
 - `npm test` (`vitest run`): 21/21 passed across 3 files (`tests/home-data.test.ts`, `tests/catalogue.test.ts`, `tests/security-and-edge-cases.test.ts`).
 - `npm run build` (`next build`): Passed (48/48 static/partial/dynamic pages & API routes generated).
-- `npx playwright test --reporter=list`: 5/5 passed in real Chromium (`30.7s`), with 0 console/page errors.
+- `npx playwright test --reporter=list`: 5/5 passed in real Chromium (`30.6s`), with 0 console/page errors.
 
 ## Recent Updates
+- **Automatic Cut-Out & Watermark Pruning for Legacy JPGs (`components/store-context.tsx` + `lib/garment-cutout.ts`):**
+  - `StoreProvider` automatically detects opaque `.jpg`/`.jpeg` garment images fetched from Supabase (including previously uploaded items), removes their backgrounds + detached watermarks/specks via connected-component pruning in memory, and renders crisp `1000×1550` transparent PNG cut-outs seamlessly on Home, `/shop`, `/product/[slug]`, and `/try-on` without requiring manual re-upload.
 - **Automatic Studio Cut-Out & HD Clarity Pipeline (`lib/garment-cutout.ts` + `/admin` Step 3):**
   - Any uploaded garment photo (white backdrop, beige wall, bedroom, studio) now automatically gets its background removed via edge-seeded flood fill + Sobel edge barriers + border feathering/decontamination, trimmed to garment edges, anchored at hanger height on an HD `1000×1550` (`200:310`) transparent PNG canvas, and sharpened via foreground unsharp-mask clarity before uploading to Supabase Storage.
   - Added **Auto Remove Background** toggle, **Cut-Out Sensitivity slider**, **Dark & Light theme previews**, and 1-click **Re-Cut Uploaded Photos** inside `/admin` Guided Upload Step 3 (with safe owner-only `GET /api/upload?fetch=...` proxy so existing Supabase JPGs can be cleaned into transparent PNGs without re-selecting files).

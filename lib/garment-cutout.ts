@@ -252,6 +252,54 @@ export function removeBackgroundFromImageData(
     }
   }
 
+  // Delete tiny detached specks/watermarks (<3% of largest foreground component)
+  if (removedCount > 0 && width >= 16 && height >= 16) {
+    const compVisited = new Uint8Array(total);
+    const compQueue = new Int32Array(total);
+    const components: { pixels: number[]; count: number }[] = [];
+    let largest = 0;
+
+    for (let i = 0; i < total; i++) {
+      if (compVisited[i] || isBg[i] || (data[i * 4 + 3] ?? 255) <= 20) continue;
+      let cHead = 0;
+      let cTail = 0;
+      const pixels: number[] = [];
+      compVisited[i] = 1;
+      compQueue[cTail++] = i;
+      while (cHead < cTail) {
+        const cur = compQueue[cHead++]!;
+        pixels.push(cur);
+        const cx = cur % width;
+        const cy = (cur - cx) / width;
+        for (let dir = 0; dir < 4; dir++) {
+          const nx = cx + dx[dir]!;
+          const ny = cy + dy[dir]!;
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height) continue;
+          const nPos = ny * width + nx;
+          if (!compVisited[nPos] && !isBg[nPos] && (data[nPos * 4 + 3] ?? 255) > 20) {
+            compVisited[nPos] = 1;
+            compQueue[cTail++] = nPos;
+          }
+        }
+      }
+      if (pixels.length > largest) largest = pixels.length;
+      components.push({ pixels, count: pixels.length });
+    }
+
+    if (largest > 40) {
+      const minKeep = Math.max(12, Math.floor(largest * 0.03));
+      for (const comp of components) {
+        if (comp.count < minKeep) {
+          for (const p of comp.pixels) {
+            isBg[p] = 1;
+            data[p * 4 + 3] = 0;
+            removedCount++;
+          }
+        }
+      }
+    }
+  }
+
   if (options.feather !== false && removedCount > 0) {
     // 1.5px edge feathering + color decontamination against light/colored background fringes
     const boundaryAlpha = new Uint8ClampedArray(total);
@@ -375,9 +423,19 @@ export function applyStudioClarity(
 async function loadDrawable(
   source: Blob | string,
 ): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void }> {
-  if (typeof source !== "string" && typeof createImageBitmap === "function") {
+  let blobInput: Blob | null = typeof source === "string" ? null : source;
+  if (!blobInput && typeof source === "string" && source.startsWith("http")) {
     try {
-      const bmp = await createImageBitmap(source, { imageOrientation: "from-image" });
+      const res = await fetch(source, { mode: "cors" });
+      if (res.ok) blobInput = await res.blob();
+    } catch {
+      // Fallback to <img> element below
+    }
+  }
+
+  if (blobInput && typeof createImageBitmap === "function") {
+    try {
+      const bmp = await createImageBitmap(blobInput, { imageOrientation: "from-image" });
       return {
         width: bmp.width,
         height: bmp.height,
@@ -391,7 +449,7 @@ async function loadDrawable(
     }
   }
 
-  const url = typeof source === "string" ? source : URL.createObjectURL(source);
+  const url = blobInput ? URL.createObjectURL(blobInput) : (source as string);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
@@ -406,7 +464,7 @@ async function loadDrawable(
       draw: (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h),
     };
   } finally {
-    if (typeof source !== "string") URL.revokeObjectURL(url);
+    if (blobInput) URL.revokeObjectURL(url);
   }
 }
 
@@ -462,7 +520,7 @@ export async function processGarmentPhoto(
   }
 
   if (options.enhanceClarity !== false && workW >= 8 && workH >= 8) {
-    applyStudioClarity(imgData.data, workW, workH, 0.25);
+    applyStudioClarity(imgData.data, workW, workH, 0.4);
   }
   workCtx.putImageData(imgData, 0, 0);
 
